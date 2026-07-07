@@ -6,6 +6,7 @@ axi 通过 pyproject.toml 的 entry_points 加载本包，import 这里的每个
 
 from plane_axi.tools import (  # noqa: F401
     agent,
+    assets,
     cycles,
     labels,
     members,
