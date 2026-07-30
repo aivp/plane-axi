@@ -1,11 +1,16 @@
-"""Agent（待 Agent 处理的工作项队列）相关 axi 工具。"""
+"""Agent（待 Agent 处理的工作项队列）相关 axi 工具。
+
+官方 Plane MCP server 覆盖了项目 / 工作项 / 周期 / 模块等通用 CRUD，
+但没有 agent issues queue 这套自定义端点（/api/v1/workspaces/{slug}/agent/issues/），
+因此这三个工具由本包提供。
+"""
 
 from typing import Annotated, Literal
 
 from axi import tool
 from pydantic import Field
 
-from plane_axi.client import PlaneClient, WORKSPACE_SLUG, WorkspaceSlug
+from plane_axi.client import PlaneClient, WorkspaceSlug, resolve_workspace_slug
 
 
 AgentIssueStatus = Literal["pending", "running", "completed", "failed", "cancelled"]
@@ -34,8 +39,9 @@ def list_agent_issues(
     base_branch: Annotated[str | None, Field(description="按目标分支名过滤")] = None,
     ready: Annotated[bool, Field(description="只返回已关联仓库且有 base_branch 的条目（默认 True）")] = True,
     limit: Annotated[int, Field(description="返回条数，1-100", ge=1, le=100)] = 100,
-    workspace_slug: WorkspaceSlug = WORKSPACE_SLUG,
+    workspace_slug: WorkspaceSlug = None,
 ) -> dict:
+    slug = resolve_workspace_slug(workspace_slug)
     params = {
         "status": status,
         "project_id": project_id,
@@ -45,7 +51,7 @@ def list_agent_issues(
         "limit": limit,
     }
     return PlaneClient.from_env().get(
-        f"/api/v1/workspaces/{workspace_slug}/agent/issues/", params=params
+        f"/api/v1/workspaces/{slug}/agent/issues/", params=params
     )
 
 
@@ -56,10 +62,11 @@ def list_agent_issues(
 def claim_agent_issue(
     issue_id: Annotated[str, Field(description="工作项 UUID")],
     agent_id: Annotated[str, Field(description="调用方 Agent 实例标识，写入 claimed_by")],
-    workspace_slug: WorkspaceSlug = WORKSPACE_SLUG,
+    workspace_slug: WorkspaceSlug = None,
 ) -> dict:
+    slug = resolve_workspace_slug(workspace_slug)
     return PlaneClient.from_env().post(
-        f"/api/v1/workspaces/{workspace_slug}/agent/issues/{issue_id}/claim/",
+        f"/api/v1/workspaces/{slug}/agent/issues/{issue_id}/claim/",
         {"agent_id": agent_id},
     )
 
@@ -75,9 +82,10 @@ def update_agent_issue(
     pr_url: Annotated[str | None, Field(description="PR 地址，status=completed 时必填")] = None,
     work_branch: Annotated[str | None, Field(description="工作分支，传入会覆盖 claim 时生成的分支")] = None,
     last_error: Annotated[str | None, Field(description="错误摘要，status=failed 时必填")] = None,
-    workspace_slug: WorkspaceSlug = WORKSPACE_SLUG,
+    workspace_slug: WorkspaceSlug = None,
 ) -> dict:
+    slug = resolve_workspace_slug(workspace_slug)
     body = {"status": status, "agent_id": agent_id, "pr_url": pr_url, "work_branch": work_branch, "last_error": last_error}
     return PlaneClient.from_env().patch(
-        f"/api/v1/workspaces/{workspace_slug}/agent/issues/{issue_id}/", body
+        f"/api/v1/workspaces/{slug}/agent/issues/{issue_id}/", body
     )

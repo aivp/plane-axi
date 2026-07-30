@@ -67,21 +67,23 @@ class PlaneClient:
         resp.raise_for_status()
         return resp.json()
 
-    def delete(self, path: str) -> Any:
-        resp = _shared_http.delete(f"{self._base}{path}", headers=self._auth_headers)
-        resp.raise_for_status()
-        return resp.json() if resp.content else {"status": "deleted"}
 
-
-def default_workspace_slug() -> str | None:
-    """读取 PLANE_WORKSPACE_SLUG，兼容请求级变量（HTTP MCP）和进程环境变量。"""
-    return env("PLANE_WORKSPACE_SLUG") or None
-
-
-# 所有工具共享的 workspace_slug 参数注解与默认值（描述只在此处维护一处）。
-# 注意：默认值在工具函数调用时求值（非模块加载时），以支持请求级变量注入。
+# 所有工具共享的 workspace_slug 参数注解（描述只在此处维护一处）。
 WorkspaceSlug = Annotated[
     str | None,
     Field(description="工作区 slug；默认取环境变量 PLANE_WORKSPACE_SLUG"),
 ]
-WORKSPACE_SLUG = default_workspace_slug()
+
+
+def resolve_workspace_slug(workspace_slug: str | None) -> str:
+    """显式传参优先，否则回落到 PLANE_WORKSPACE_SLUG（含请求级变量）。
+
+    必须在工具函数体内调用而非做成参数默认值：默认值在模块 import 时求值，
+    HTTP MCP 模式下拿不到按请求注入的 Axi-* 变量。
+    """
+    slug = workspace_slug or env("PLANE_WORKSPACE_SLUG", "")
+    if not slug:
+        raise RuntimeError(
+            "workspace_slug 未提供，且 PLANE_WORKSPACE_SLUG 未设置"
+        )
+    return slug

@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "plane_mcp": {
+      "command": "uvx",
+      "args": ["plane-mcp-server", "stdio"],
+      "env": {
+        "PLANE_BASE_URL": "https://plane.example.com",
+        "PLANE_API_KEY": "plane_api_xxx",
+        "PLANE_WORKSPACE_SLUG": "your-workspace"
+      }
+    }
+  },
+  "daemon": {
+    "idleTimeoutMinutes": 30
+  }
+}

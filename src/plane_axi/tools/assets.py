@@ -5,15 +5,19 @@ Plane 工作项描述或评论中的图片/文件链接形如：
 
 这是前端受保护地址，依赖登录态 Cookie，API key 无法直接访问。
 本工具将其转换为 /api/v1/assets/v2/... 接口，用 API key 换取临时下载 URL。
+
+官方 Plane MCP server 的附件工具只覆盖「附件」列表，不覆盖描述与评论正文里
+内嵌的 /api/assets/v2/... 链接，因此本包保留这两个工具。
 """
 
 import re
+from collections.abc import Iterator
 from typing import Annotated
 
 from axi import tool
 from pydantic import Field
 
-from plane_axi.client import PlaneClient, WORKSPACE_SLUG, WorkspaceSlug
+from plane_axi.client import PlaneClient, WorkspaceSlug, resolve_workspace_slug
 
 # 匹配 Plane 资产 URL 中的 workspace_slug 和 asset_id
 _ASSET_PATH_RE = re.compile(
@@ -21,12 +25,22 @@ _ASSET_PATH_RE = re.compile(
 )
 
 
-def _parse_asset_url(asset_url: str) -> tuple[str, str] | None:
-    """从资产 URL 中解析出 (workspace_slug, asset_id)，失败返回 None。"""
-    m = _ASSET_PATH_RE.search(asset_url)
-    if not m:
-        return None
-    return m.group("slug"), m.group("asset_id")
+def _iter_asset_refs(text: str) -> Iterator[tuple[str, str]]:
+    """按出现顺序产出文本中的 (slug, asset_id)，同一资产只产出一次。
+
+    这里是唯一读取正则命名分组的地方，改 _ASSET_PATH_RE 只需同步此函数。
+    """
+    seen = set()
+    for m in _ASSET_PATH_RE.finditer(text):
+        ref = m.group("slug", "asset_id")
+        if ref not in seen:
+            seen.add(ref)
+            yield ref
+
+
+def _fetch_asset(client: PlaneClient, slug: str, asset_id: str) -> dict:
+    """调用 v1 资产接口换取临时下载 URL。"""
+    return client.get(f"/api/v1/assets/v2/workspaces/{slug}/{asset_id}/")
 
 
 @tool(
@@ -53,30 +67,24 @@ def get_asset_download_url(
                 "Plane 资产原始链接，支持以下格式：\n"
                 "- 完整 URL：https://plane.example.com/api/assets/v2/workspaces/{slug}/{id}/\n"
                 "- 路径片段：/api/assets/v2/workspaces/{slug}/{id}/\n"
-                "- 仅 asset_id（需同时提供 workspace_slug）"
+                "- 仅 asset_id（此时才会用到 workspace_slug 参数）\n"
+                "前两种形式自带 slug，以链接为准，workspace_slug 参数被忽略。"
             )
         ),
     ],
-    workspace_slug: WorkspaceSlug = WORKSPACE_SLUG,
+    workspace_slug: WorkspaceSlug = None,
 ) -> dict:
-    """换取 Plane 资产临时下载 URL。"""
     client = PlaneClient.from_env()
 
-    # 尝试从 URL 中解析 slug 和 asset_id
-    parsed = _parse_asset_url(asset_url)
-    if parsed:
-        slug, asset_id = parsed
+    # 链接里带 slug 时以链接为准；否则把入参当 asset_id，slug 走传参 / 环境变量
+    ref = next(_iter_asset_refs(asset_url), None)
+    if ref:
+        slug, asset_id = ref
     else:
-        # asset_url 可能直接是 asset_id
         asset_id = asset_url.strip("/")
-        slug = workspace_slug
-        if not slug:
-            raise ValueError(
-                "无法从 asset_url 中解析 workspace_slug，请通过 workspace_slug 参数显式传入"
-            )
+        slug = resolve_workspace_slug(workspace_slug)
 
-    path = f"/api/v1/assets/v2/workspaces/{slug}/{asset_id}/"
-    return client.get(path)
+    return _fetch_asset(client, slug, asset_id)
 
 
 @tool(
@@ -106,28 +114,16 @@ def extract_and_resolve_assets(
         str,
         Field(description="工作项描述文本（HTML 或 Markdown），将从中提取所有 /api/assets/v2/... 链接"),
     ],
-    workspace_slug: WorkspaceSlug = WORKSPACE_SLUG,
 ) -> list[dict]:
-    """从工作项描述中提取资产链接并批量换取临时下载 URL。"""
     client = PlaneClient.from_env()
 
-    # 提取所有匹配的资产路径
-    matches = _ASSET_PATH_RE.findall(description)
-    if not matches:
-        return []
-
     results = []
-    seen = set()
-    for slug, asset_id in matches:
+    # slug 一律取自链接本身（正则要求该段非空），故本工具没有 workspace_slug 参数
+    for slug, asset_id in _iter_asset_refs(description):
         href = f"/api/assets/v2/workspaces/{slug}/{asset_id}/"
-        if href in seen:
-            continue
-        seen.add(href)
-
-        effective_slug = slug or workspace_slug
-        path = f"/api/v1/assets/v2/workspaces/{effective_slug}/{asset_id}/"
+        # 单个链接失败不影响其余链接，逐条记录 error
         try:
-            data = client.get(path)
+            data = _fetch_asset(client, slug, asset_id)
             results.append({"href": href, "asset_id": asset_id, **data})
         except Exception as exc:
             results.append({"href": href, "asset_id": asset_id, "error": str(exc)})
