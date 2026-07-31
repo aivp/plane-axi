@@ -27,7 +27,7 @@ Plane 的通用能力（项目、工作项、状态、标签、周期、模块�
 ## 安装
 
 ```bash
-pip install -e ./axi          # axi 框架（>=0.0.10）
+pip install -e ./axi          # axi 框架（>=0.0.11）
 pip install -e ./plane-axi    # 本包，entry_points 会让 axi 自动发现这 5 个工具
 ```
 
@@ -202,15 +202,6 @@ axi run plane/get_asset_download_url --asset_url '/api/assets/v2/workspaces/aido
 ---
 
 ## 已知问题
-
-- **`mcp` SDK 必须锁在 2.0 以下**。axi 0.0.10 读的是 `Tool.inputSchema`，该字段在
-  `mcp` 2.0.0 里改名为 `input_schema`，装到 mcp 2.x 时**所有** MCP server 都会连接
-  失败（daemon 日志里是 `AttributeError: 'Tool' object has no attribute 'inputSchema'`），
-  表现为 `axi list` 里该 server 的工具数为 0。装 axi 时一并约束：
-
-  ```bash
-  pip install "axi-cli>=0.0.10" "mcp<2"
-  ```
 
 - **首次调用可能看不到 MCP 工具**。axi 拉起 daemon 后只等 3 秒；官方 MCP（uvx 冷启动
   + 139 个工具）通常超过这个窗口，于是第一条命令只返回原生工具。显式

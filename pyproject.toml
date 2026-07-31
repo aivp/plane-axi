@@ -5,7 +5,7 @@ description = "axi native tools for Plane's agent issue queue and asset download
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "axi-cli>=0.0.10",
+    "axi-cli>=0.0.11",
     "httpx>=0.28",
 ]
 
